@@ -3,19 +3,23 @@ import { MultiStreamValidator } from '../src/validators/multi-stream-validator';
 import { EventClient } from '../src/event-client';
 import { z } from 'zod';
 import { ulid } from 'ulidx';
+import { createEventInputSchema, createEventSchema } from '../src/event-schema';
 
-const eventSchema = z.object({
-  type: z.literal('TEST_EVENT'),
-  data: z.object({
-    id: z.string(),
-  }),
+const TEST_EVENT = 'TEST_EVENT' as const;
+
+const eventDataSchema = z.object({
+  id: z.string(),
 });
 
+const eventSchema = createEventSchema(TEST_EVENT, eventDataSchema);
+const eventInputSchema = createEventInputSchema(TEST_EVENT, eventDataSchema);
+
 const eventUnion = z.discriminatedUnion('type', [eventSchema]);
+const eventInputUnion = z.discriminatedUnion('type', [eventInputSchema]);
 
 class TestValidator extends MultiStreamValidator<
   typeof eventUnion,
-  typeof eventUnion
+  typeof eventInputUnion
 > {
   async isValid(): Promise<boolean> {
     return true;
@@ -39,7 +43,7 @@ class TestValidator extends MultiStreamValidator<
 
 class InvalidTestValidator extends MultiStreamValidator<
   typeof eventUnion,
-  typeof eventUnion
+  typeof eventInputUnion
 > {
   async isValid(): Promise<boolean> {
     return false;
@@ -47,19 +51,19 @@ class InvalidTestValidator extends MultiStreamValidator<
 }
 
 describe('MultiStreamValidator', () => {
-  const client = {} as EventClient<typeof eventUnion, typeof eventUnion>;
+  const client = {} as EventClient<typeof eventUnion, typeof eventInputUnion>;
 
   describe('apply', () => {
     it('should handle empty array', () => {
-      const validator = new TestValidator(client, [{ types: ['TEST_EVENT'] }]);
+      const validator = new TestValidator(client, [{ types: [TEST_EVENT] }]);
       validator.apply([]);
       expect(validator['appliedEvents']).toHaveLength(0);
     });
 
     it('should handle single event', () => {
-      const validator = new TestValidator(client, [{ types: ['TEST_EVENT'] }]);
+      const validator = new TestValidator(client, [{ types: [TEST_EVENT] }]);
       const event = {
-        type: 'TEST_EVENT' as const,
+        type: TEST_EVENT,
         data: { id: ulid() },
       };
       validator.apply(event);
@@ -70,7 +74,7 @@ describe('MultiStreamValidator', () => {
 
   describe('refresh', () => {
     it('should handle error in getEventStreams', async () => {
-      const validator = new TestValidator(client, [{ types: ['TEST_EVENT'] }]);
+      const validator = new TestValidator(client, [{ types: [TEST_EVENT] }]);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (validator as any).eventClient = {
         getEventStreams: () => Promise.reject(new Error('Test error')),
@@ -80,10 +84,13 @@ describe('MultiStreamValidator', () => {
     });
 
     it('should refresh cached events', async () => {
-      const validator = new TestValidator(client, [{ types: ['TEST_EVENT'] }]);
+      const validator = new TestValidator(client, [{ types: [TEST_EVENT] }]);
       const event = {
-        type: 'TEST_EVENT' as const,
+        type: TEST_EVENT,
         data: { id: ulid() },
+        id: 1n,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (validator as any).eventClient = {
@@ -99,14 +106,20 @@ describe('MultiStreamValidator', () => {
 
   describe('reduceOnlyDbEvents', () => {
     it('should reduce only cached events', async () => {
-      const validator = new TestValidator(client, [{ types: ['TEST_EVENT'] }]);
+      const validator = new TestValidator(client, [{ types: [TEST_EVENT] }]);
       const event1 = {
-        type: 'TEST_EVENT' as const,
+        type: TEST_EVENT,
         data: { id: ulid() },
+        id: 1n,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       const event2 = {
-        type: 'TEST_EVENT' as const,
+        type: TEST_EVENT,
         data: { id: ulid() },
+        id: 2n,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (validator as any).cachedEventsPromise = Promise.resolve([
@@ -122,7 +135,7 @@ describe('MultiStreamValidator', () => {
     });
 
     it('should handle error in getEventStreams', async () => {
-      const validator = new TestValidator(client, [{ types: ['TEST_EVENT'] }]);
+      const validator = new TestValidator(client, [{ types: [TEST_EVENT] }]);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (validator as any).eventClient = {
         getEventStreams: () => Promise.reject(new Error('Test error')),
@@ -137,7 +150,7 @@ describe('MultiStreamValidator', () => {
     });
 
     it('should handle cached events promise rejection', async () => {
-      const validator = new TestValidator(client, [{ types: ['TEST_EVENT'] }]);
+      const validator = new TestValidator(client, [{ types: [TEST_EVENT] }]);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (validator as any).cachedEventsPromise = Promise.reject(
         new Error('Cached events error'),
@@ -156,15 +169,21 @@ describe('MultiStreamValidator', () => {
     it('should reduce both cached and applied events', async () => {
       const validator = new TestValidator(client, [{ types: ['TEST_EVENT'] }]);
       const event1 = {
-        type: 'TEST_EVENT' as const,
+        id: 1n,
+        type: TEST_EVENT,
         data: { id: ulid() },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       const event2 = {
-        type: 'TEST_EVENT' as const,
+        id: 2n,
+        type: TEST_EVENT,
         data: { id: ulid() },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       const event3 = {
-        type: 'TEST_EVENT' as const,
+        type: TEST_EVENT,
         data: { id: ulid() },
       };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -279,57 +298,66 @@ describe('MultiStreamValidator', () => {
     });
 
     it('should save events when validation passes', async () => {
-      const validator = new TestValidator(client, [{ types: ['TEST_EVENT'] }]);
+      const validator = new TestValidator(client, [{ types: [TEST_EVENT] }]);
       const event = {
-        type: 'TEST_EVENT' as const,
+        type: TEST_EVENT,
         data: { id: ulid() },
+      };
+      const savedEvent = {
+        ...event,
+        id: 1n,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       validator.apply(event);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (validator as any).cachedEventsPromise = Promise.resolve([]);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (validator as any).eventClient = {
-        saveEventsWithStreamValidation: ({
-          events,
-        }: {
-          events: (typeof event)[];
-        }) => Promise.resolve(events),
+        saveEventsWithStreamValidation: () => Promise.resolve([savedEvent]),
       };
 
       const result = await validator.save();
-      expect(result).toEqual([event]);
+      expect(result).toEqual([savedEvent]);
     });
 
     it('should use latest event id from cached events', async () => {
-      const validator = new TestValidator(client, [{ types: ['TEST_EVENT'] }]);
+      const validator = new TestValidator(client, [{ types: [TEST_EVENT] }]);
       const existingEvent = {
-        type: 'TEST_EVENT' as const,
+        type: TEST_EVENT,
         data: { id: ulid() },
-        id: '123',
+        id: 123n,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       const newEvent = {
-        type: 'TEST_EVENT' as const,
+        type: TEST_EVENT,
         data: { id: ulid() },
       };
+      const savedEvent = {
+        ...newEvent,
+        id: 124n,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+
       validator.apply(newEvent);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (validator as any).cachedEventsPromise = Promise.resolve([existingEvent]);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (validator as any).eventClient = {
         saveEventsWithStreamValidation: ({
-          events,
           latestEventId,
         }: {
-          events: (typeof newEvent)[];
           latestEventId: bigint;
         }) => {
           expect(latestEventId).toBe(123n);
-          return Promise.resolve(events);
+          return Promise.resolve([savedEvent]);
         },
       };
 
       const result = await validator.save();
-      expect(result).toEqual([newEvent]);
+      expect(result).toEqual([savedEvent]);
     });
   });
 });

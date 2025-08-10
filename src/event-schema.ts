@@ -1,6 +1,9 @@
 /* istanbul ignore file -- @preserve */
 import { z } from 'zod';
 
+export type ZEvent = z.ZodType<{ id: bigint; type: string; data: any }>;
+export type ZEventInput = z.ZodType<{ type: string; data: any }>;
+
 // Base schema without discriminator
 export const eventBaseSchema = z.object({
   id: z.union([z.string(), z.number()]).transform((val) => BigInt(val)),
@@ -77,7 +80,7 @@ export const createEventDefinition = <T extends string, D extends z.ZodType>(
   schema: dataSchema,
 });
 
-export type EventInput<T extends z.ZodType> = Omit<
-  z.infer<T>,
+export type EventInput<T extends Record<string, any>> = Omit<
+  T,
   'id' | 'created_at' | 'updated_at'
 >;

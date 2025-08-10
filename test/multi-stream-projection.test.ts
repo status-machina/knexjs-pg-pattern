@@ -3,16 +3,20 @@ import { MultiStreamProjection } from '../src/projections/multi-stream-projectio
 import { EventClient } from '../src/event-client';
 import { z } from 'zod';
 import { ulid } from 'ulidx';
+import { createEventInputSchema, createEventSchema } from '../src/event-schema';
 
-const eventSchema = z.object({
-  type: z.literal('TEST_EVENT'),
-  data: z.object({
-    id: z.string(),
-    projectionId: z.string(),
-  }),
+const TEST_EVENT = 'TEST_EVENT' as const;
+
+const eventDataSchema = z.object({
+  id: z.string(),
+  projectionId: z.string(),
 });
 
+const eventSchema = createEventSchema(TEST_EVENT, eventDataSchema);
+const eventInputSchema = createEventInputSchema(TEST_EVENT, eventDataSchema);
+
 const eventUnion = z.discriminatedUnion('type', [eventSchema]);
+const eventInputUnion = z.discriminatedUnion('type', [eventInputSchema]);
 
 const projectionSchema = z.object({
   ids: z.array(z.string()),
@@ -20,7 +24,7 @@ const projectionSchema = z.object({
 
 class TestProjection extends MultiStreamProjection<
   typeof eventUnion,
-  typeof eventUnion,
+  typeof eventInputUnion,
   typeof projectionSchema
 > {
   private projectionId = ulid();
@@ -32,7 +36,7 @@ class TestProjection extends MultiStreamProjection<
   get streamConfig() {
     return [
       {
-        types: ['TEST_EVENT'],
+        types: [TEST_EVENT],
         filter: { projectionId: { eq: this.projectionId } },
       },
     ];
@@ -72,7 +76,7 @@ class TestProjection extends MultiStreamProjection<
 }
 
 describe('MultiStreamProjection', () => {
-  const client = {} as EventClient<typeof eventUnion, typeof eventUnion>;
+  const client = {} as EventClient<typeof eventUnion, typeof eventInputUnion>;
 
   describe('constructor', () => {
     it('should set loadExisting to false by default', () => {
@@ -138,9 +142,11 @@ describe('MultiStreamProjection', () => {
       const projection = new TestProjection(client, { loadExisting: true });
       const events = [
         {
-          id: ulid(),
-          type: 'TEST_EVENT' as const,
+          id: 1n,
+          type: TEST_EVENT,
           data: { id: ulid(), projectionId: projection.id },
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
         },
       ];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -151,7 +157,7 @@ describe('MultiStreamProjection', () => {
         }) => {
           expect(query.streams).toEqual([
             {
-              types: ['TEST_EVENT'],
+              types: [TEST_EVENT],
               filter: { projectionId: { eq: projection.id } },
             },
           ]);
@@ -167,9 +173,11 @@ describe('MultiStreamProjection', () => {
       const projection = new TestProjection(client, { loadExisting: true });
       const events = [
         {
-          id: ulid(),
-          type: 'TEST_EVENT' as const,
+          id: 1n,
+          type: TEST_EVENT,
           data: { id: ulid(), projectionId: projection.id },
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
         },
       ];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -185,7 +193,7 @@ describe('MultiStreamProjection', () => {
         }) => {
           expect(query.streams).toEqual([
             {
-              types: ['TEST_EVENT'],
+              types: [TEST_EVENT],
               filter: { projectionId: { eq: projection.id } },
             },
           ]);
@@ -203,7 +211,7 @@ describe('MultiStreamProjection', () => {
         get streamConfig() {
           return [
             {
-              types: ['TEST_EVENT'],
+              types: [TEST_EVENT],
               filter: { projectionId: { eq: 'test' } },
             },
           ];
@@ -215,9 +223,11 @@ describe('MultiStreamProjection', () => {
       });
       const events = [
         {
-          id: ulid(),
-          type: 'TEST_EVENT' as const,
+          id: 1n,
+          type: TEST_EVENT,
           data: { id: ulid(), projectionId: projection.id },
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
         },
       ];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -235,7 +245,7 @@ describe('MultiStreamProjection', () => {
           afterId: bigint;
         }) => {
           expect(query.streams).toEqual([
-            { types: ['TEST_EVENT'], filter: { projectionId: { eq: 'test' } } },
+            { types: [TEST_EVENT], filter: { projectionId: { eq: 'test' } } },
           ]);
           expect(query.afterId).toBe(123n);
           return Promise.resolve(events);
@@ -250,9 +260,11 @@ describe('MultiStreamProjection', () => {
       const projection = new TestProjection(client, { loadExisting: true });
       const events = [
         {
-          id: ulid(),
-          type: 'TEST_EVENT' as const,
+          id: 1n,
+          type: TEST_EVENT,
           data: { id: ulid(), projectionId: projection.id },
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
         },
       ];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -264,7 +276,7 @@ describe('MultiStreamProjection', () => {
         }) => {
           expect(query.streams).toEqual([
             {
-              types: ['TEST_EVENT'],
+              types: [TEST_EVENT],
               filter: { projectionId: { eq: projection.id } },
             },
           ]);
@@ -279,13 +291,14 @@ describe('MultiStreamProjection', () => {
     it('should include applied events in result', async () => {
       const projection = new TestProjection(client);
       const event1 = {
-        id: ulid(),
-        type: 'TEST_EVENT' as const,
+        id: 1n,
+        type: TEST_EVENT,
         data: { id: ulid(), projectionId: projection.id },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       const event2 = {
-        id: ulid(),
-        type: 'TEST_EVENT' as const,
+        type: TEST_EVENT,
         data: { id: ulid(), projectionId: projection.id },
       };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -295,7 +308,10 @@ describe('MultiStreamProjection', () => {
       projection.apply(event2);
 
       const result = await projection.testGetEvents();
-      expect(result).toEqual([event1, event2]);
+      expect(result).toEqual([
+        event1,
+        event2 as unknown as z.infer<typeof eventUnion>,
+      ]);
     });
 
     it('should handle event loading error', async () => {
@@ -322,14 +338,18 @@ describe('MultiStreamProjection', () => {
     it('should reduce only cached events', async () => {
       const projection = new TestProjection(client);
       const event1 = {
-        id: ulid(),
-        type: 'TEST_EVENT' as const,
+        id: 1n,
+        type: TEST_EVENT,
         data: { id: ulid(), projectionId: projection.id },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       const event2 = {
-        id: ulid(),
-        type: 'TEST_EVENT' as const,
+        id: 2n,
+        type: TEST_EVENT,
         data: { id: ulid(), projectionId: projection.id },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (projection as any).cachedEventsPromise = Promise.resolve([
@@ -376,18 +396,21 @@ describe('MultiStreamProjection', () => {
     it('should reduce both cached and applied events', async () => {
       const projection = new TestProjection(client);
       const event1 = {
-        id: ulid(),
-        type: 'TEST_EVENT' as const,
+        id: 1n,
+        type: TEST_EVENT,
         data: { id: ulid(), projectionId: projection.id },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       const event2 = {
-        id: ulid(),
-        type: 'TEST_EVENT' as const,
+        id: 2n,
+        type: TEST_EVENT,
         data: { id: ulid(), projectionId: projection.id },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       const event3 = {
-        id: ulid(),
-        type: 'TEST_EVENT' as const,
+        type: TEST_EVENT,
         data: { id: ulid(), projectionId: projection.id },
       };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -430,8 +453,7 @@ describe('MultiStreamProjection', () => {
     it('should handle single event', () => {
       const projection = new TestProjection(client);
       const event = {
-        id: ulid(),
-        type: 'TEST_EVENT' as const,
+        type: TEST_EVENT,
         data: { id: ulid(), projectionId: projection.id },
       };
       projection.apply(event);
@@ -482,22 +504,26 @@ describe('MultiStreamProjection', () => {
     it('should save projection data', async () => {
       const projection = new TestProjection(client);
       const event = {
-        id: ulid(),
-        type: 'TEST_EVENT' as const,
+        id: 1n,
+        type: TEST_EVENT,
         data: { id: ulid(), projectionId: projection.id },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (projection as any).cachedEventsPromise = Promise.resolve([event]);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (projection as any).eventClient = {
-        getEventStreams: () => Promise.resolve([event]),
-        saveProjection: (data: unknown) => {
-          expect(data).toEqual({
-            type: `test-projection-${projection.id}`,
-            id: projection.id,
-            data: { ids: [event.data.id] },
-            eventId: event.id,
-          });
+        saveProjection: (params: {
+          type: string;
+          id: string;
+          data: unknown;
+          eventId: bigint;
+        }) => {
+          expect(params.type).toEqual(`test-projection-${projection.id}`);
+          expect(params.id).toEqual(projection.id);
+          expect(params.data).toEqual({ ids: [event.data.id] });
+          expect(params.eventId).toEqual(event.id);
           return Promise.resolve();
         },
       };
@@ -508,15 +534,16 @@ describe('MultiStreamProjection', () => {
     it('should handle error in saveProjection', async () => {
       const projection = new TestProjection(client);
       const event = {
-        id: ulid(),
-        type: 'TEST_EVENT' as const,
+        id: 1n,
+        type: TEST_EVENT,
         data: { id: ulid(), projectionId: projection.id },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (projection as any).cachedEventsPromise = Promise.resolve([event]);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (projection as any).eventClient = {
-        getEventStreams: () => Promise.resolve([event]),
         saveProjection: () => Promise.reject(new Error('Save error')),
       };
 
@@ -526,8 +553,7 @@ describe('MultiStreamProjection', () => {
     it('should throw error when trying to save with applied events', async () => {
       const projection = new TestProjection(client);
       const event = {
-        id: ulid(),
-        type: 'TEST_EVENT' as const,
+        type: TEST_EVENT,
         data: { id: ulid(), projectionId: projection.id },
       };
       projection.apply(event);
@@ -557,8 +583,10 @@ describe('MultiStreamProjection', () => {
       (projection as any).cachedEventsPromise = undefined;
       const testEvent = {
         id: 1n,
-        type: 'TEST_EVENT',
+        type: TEST_EVENT,
         data: { id: ulid(), projectionId: projection.id },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (projection as any).eventClient = {
@@ -568,13 +596,16 @@ describe('MultiStreamProjection', () => {
             data: { ids: [testEvent.data.id] },
             lastEventId: 123n,
           }),
-        saveProjection: (data: unknown) => {
-          expect(data).toEqual({
-            type: `test-projection-${projection.id}`,
-            id: projection.id,
-            data: { ids: [testEvent.data.id] },
-            eventId: 1n,
-          });
+        saveProjection: (params: {
+          type: string;
+          id: string;
+          data: unknown;
+          eventId: bigint;
+        }) => {
+          expect(params.type).toEqual(`test-projection-${projection.id}`);
+          expect(params.id).toEqual(projection.id);
+          expect(params.data).toEqual({ ids: [testEvent.data.id] });
+          expect(params.eventId).toEqual(1n);
           return Promise.resolve();
         },
       };
@@ -586,26 +617,30 @@ describe('MultiStreamProjection', () => {
       const projection = new TestProjection(client);
       const testEvent = {
         id: 1n,
-        type: 'TEST_EVENT',
+        type: TEST_EVENT,
         data: { id: ulid(), projectionId: projection.id },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (projection as any).cachedEventsPromise = Promise.resolve([testEvent]);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (projection as any).eventClient = {
-        getEventStreams: () => Promise.resolve([testEvent]),
         getProjection: () =>
           Promise.resolve({
             data: { ids: [testEvent.data.id] },
             lastEventId: 123n,
           }),
-        saveProjection: (data: unknown) => {
-          expect(data).toEqual({
-            type: `test-projection-${projection.id}`,
-            id: projection.id,
-            data: { ids: [testEvent.data.id] },
-            eventId: testEvent.id,
-          });
+        saveProjection: (params: {
+          type: string;
+          id: string;
+          data: unknown;
+          eventId: bigint;
+        }) => {
+          expect(params.type).toEqual(`test-projection-${projection.id}`);
+          expect(params.id).toEqual(projection.id);
+          expect(params.data).toEqual({ ids: [testEvent.data.id] });
+          expect(params.eventId).toEqual(testEvent.id);
           return Promise.resolve();
         },
       };

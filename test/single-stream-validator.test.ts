@@ -1,21 +1,25 @@
 import { describe, it, expect, beforeEach, vi, Mock } from 'vitest';
 import { SingleStreamValidator } from '../src/validators/single-stream-validator';
 import { EventClient } from '../src/event-client';
+import { createEventSchema, createEventInputSchema } from '../src/event-schema';
 import { z } from 'zod';
 import { ulid } from 'ulidx';
 
-const eventSchema = z.object({
-  type: z.literal('TEST_EVENT'),
-  data: z.object({
-    id: z.string(),
-  }),
+const TEST_EVENT = 'TEST_EVENT' as const;
+
+const eventDataSchema = z.object({
+  id: z.string(),
 });
 
+const eventSchema = createEventSchema(TEST_EVENT, eventDataSchema);
+const eventInputSchema = createEventInputSchema(TEST_EVENT, eventDataSchema);
+
 const eventUnion = z.discriminatedUnion('type', [eventSchema]);
+const eventInputUnion = z.discriminatedUnion('type', [eventInputSchema]);
 
 class TestValidator extends SingleStreamValidator<
   typeof eventUnion,
-  typeof eventUnion
+  typeof eventInputUnion
 > {
   async isValid(): Promise<boolean> {
     return true;
@@ -24,7 +28,7 @@ class TestValidator extends SingleStreamValidator<
 
 class InvalidTestValidator extends SingleStreamValidator<
   typeof eventUnion,
-  typeof eventUnion
+  typeof eventInputUnion
 > {
   async isValid(): Promise<boolean> {
     return false;
@@ -33,7 +37,10 @@ class InvalidTestValidator extends SingleStreamValidator<
 
 type MockedClient = {
   getEventStream: Mock;
-} & Omit<EventClient<typeof eventUnion, typeof eventUnion>, 'getEventStream'>;
+} & Omit<
+  EventClient<typeof eventUnion, typeof eventInputUnion>,
+  'getEventStream'
+>;
 
 describe('SingleStreamValidator', () => {
   let client: MockedClient;
@@ -83,7 +90,7 @@ describe('SingleStreamValidator', () => {
     it('should throw error when validation fails', async () => {
       const validator = new InvalidTestValidator(client, ['TEST_EVENT']);
       const event = {
-        type: 'TEST_EVENT' as const,
+        type: TEST_EVENT,
         data: { id: ulid() },
       };
       validator.apply(event);

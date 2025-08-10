@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { EventClient } from '../event-client';
 import { DataFilter } from '../query-types';
-import type { EventInput } from '../event-schema';
+import type { ZEvent, ZEventInput } from '../event-schema';
 
 type StreamConfig = {
   types: string[];
@@ -9,13 +9,13 @@ type StreamConfig = {
 };
 
 export abstract class MultiStreamProjection<
-  TEventUnion extends z.ZodType,
-  TEventInputUnion extends z.ZodType,
+  TEventUnion extends ZEvent,
+  TEventInputUnion extends ZEventInput,
   TJson extends z.ZodType,
 > {
   protected eventClient: EventClient<TEventUnion, TEventInputUnion>;
   private cachedEventsPromise?: Promise<Array<z.infer<TEventUnion>>>;
-  private appliedEvents: Array<z.infer<TEventUnion>> = [];
+  private appliedEvents: Array<z.infer<TEventInputUnion>> = [];
   private existingProjectionPromise?: Promise<{
     data: z.infer<TJson>;
     lastEventId: bigint;
@@ -78,7 +78,10 @@ export abstract class MultiStreamProjection<
     }
 
     const cachedEvents = await this.cachedEventsPromise;
-    return [...(cachedEvents ?? []), ...this.appliedEvents];
+    return [
+      ...(cachedEvents ?? []),
+      ...(this.appliedEvents as unknown as z.infer<TEventUnion>[]),
+    ];
   }
 
   protected async reduceOnlyDbEvents<T>(
@@ -109,14 +112,12 @@ export abstract class MultiStreamProjection<
   }
 
   public apply(
-    event:
-      | EventInput<z.infer<TEventUnion>>
-      | Array<EventInput<z.infer<TEventUnion>>>,
+    event: z.infer<TEventInputUnion> | Array<z.infer<TEventInputUnion>>,
   ): this {
     if (Array.isArray(event)) {
       this.appliedEvents.push(...event);
     } else {
-      this.appliedEvents.push(event as z.infer<TEventUnion>);
+      this.appliedEvents.push(event);
     }
     return this;
   }

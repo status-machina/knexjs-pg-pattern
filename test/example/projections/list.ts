@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { eventTypes, UserEvent, UserEventInput } from '../events';
+import {
+  eventTypes,
+  UserEvent,
+  UserEventInput,
+  eventUnion,
+  eventInputUnion,
+} from '../events';
 import {
   SingleStreamProjection,
   EventClient,
@@ -131,9 +137,9 @@ const toNextState = (state: ListJson, event: UserEvent): ListJson => ({
 });
 
 export class ListProjection extends SingleStreamProjection<
-  z.ZodType<UserEvent>,
-  z.ZodType<UserEventInput>,
-  z.ZodType<ListJson>
+  typeof eventUnion,
+  typeof eventInputUnion,
+  typeof listSchema
 > {
   readonly _id: string;
   readonly jsonSchema = listSchema;

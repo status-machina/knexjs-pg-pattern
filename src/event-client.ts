@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { Knex } from 'knex';
-import { EventInput } from './event-schema';
+import { EventInput, ZEvent, ZEventInput } from './event-schema';
 import { DataFilter, operatorMap, QueryOperators } from './query-types';
 
 export type EventClient<
-  TEventUnion extends z.ZodType,
-  TEventInputUnion extends z.ZodType,
+  TEventUnion extends ZEvent,
+  TEventInputUnion extends ZEventInput,
 > = {
   saveEvent: <T extends z.infer<TEventUnion>['type']>(
     event: z.infer<TEventInputUnion> & { type: T },
@@ -34,14 +34,14 @@ export type EventClient<
   queryProjections: <TProjection extends Projection<string, unknown>>(
     params: QueryProjectionsParams,
   ) => Promise<TProjection[]>;
-  saveEventWithStreamValidation: <T extends z.infer<TEventUnion>['type']>(
+  saveEventWithStreamValidation: <T extends z.infer<TEventInputUnion>['type']>(
     params: SaveEventWithValidationParams<
-      EventInput<Extract<z.infer<TEventUnion>, { type: T }>>
+      EventInput<Extract<z.infer<TEventInputUnion>, { type: T }>>
     >,
   ) => Promise<Extract<z.infer<TEventUnion>, { type: T }>>;
-  saveEventsWithStreamValidation: <T extends z.infer<TEventUnion>['type']>(
+  saveEventsWithStreamValidation: <T extends z.infer<TEventInputUnion>['type']>(
     params: SaveEventsWithValidationParams<
-      EventInput<Extract<z.infer<TEventUnion>, { type: T }>>
+      Extract<z.infer<TEventInputUnion>, { type: T }>
     >,
   ) => Promise<Array<Extract<z.infer<TEventUnion>, { type: T }>>>;
 };
@@ -157,15 +157,17 @@ const applyDataFilters = (query: Knex.QueryBuilder, filter?: DataFilter) => {
 };
 
 export const createEventClient = <
-  TEventUnion extends z.ZodType,
-  TEventInputUnion extends z.ZodType,
+  TEventUnion extends ZEvent,
+  TEventInputUnion extends ZEventInput,
 >(
   eventUnion: TEventUnion,
   inputUnion: TEventInputUnion,
   knex: Knex,
 ): EventClient<TEventUnion, TEventInputUnion> => {
   return {
-    saveEvent: async (event) => {
+    saveEvent: async <T extends z.infer<TEventUnion>['type']>(
+      event: z.infer<TEventInputUnion> & { type: T },
+    ) => {
       // Validate the input
       const validatedInput = inputUnion.parse(event);
 
@@ -178,10 +180,16 @@ export const createEventClient = <
         .returning(['id', 'type', 'data', 'created_at', 'updated_at']);
 
       // Parse and validate the complete event - transformation happens automatically
-      return eventUnion.parse(savedEvent);
+      const result = eventUnion.parse(savedEvent) as Extract<
+        z.infer<TEventUnion>,
+        { type: T }
+      >;
+      return result;
     },
 
-    saveEvents: async (events) => {
+    saveEvents: async <T extends z.infer<TEventUnion>['type']>(
+      events: (z.infer<TEventInputUnion> & { type: T })[],
+    ) => {
       // Validate all inputs first
       const validatedInputs = events.map((event) => inputUnion.parse(event));
 
@@ -198,22 +206,33 @@ export const createEventClient = <
 
         return events;
       });
+      const toParsed = (event: any) =>
+        eventUnion.parse(event) as Extract<z.infer<TEventUnion>, { type: T }>;
 
       // Parse and validate all events
-      return savedEvents.map((event) => eventUnion.parse(event));
+      return savedEvents.map(toParsed);
     },
 
-    getLatestEvent: async (params) => {
+    getLatestEvent: async <T extends z.infer<TEventUnion>['type']>(
+      params: GetLatestEventParams<T>,
+    ) => {
       let query = knex('events').where('type', params.type);
 
       query = applyDataFilters(query, params.filter);
       query = query.orderBy('id', 'desc').limit(1);
 
       const [event] = await query.select('*');
-      return event ? eventUnion.parse(event) : null;
+      return event
+        ? (eventUnion.parse(event) as Extract<
+            z.infer<TEventUnion>,
+            { type: T }
+          >)
+        : null;
     },
 
-    getEventStream: async (params) => {
+    getEventStream: async <T extends z.infer<TEventUnion>['type']>(
+      params: GetEventStreamParams<T>,
+    ) => {
       let query = knex('events').whereIn('type', params.types);
 
       if (params.afterId) {
@@ -224,7 +243,9 @@ export const createEventClient = <
       query = query.orderBy('id', 'asc');
 
       const events = await query.select('*');
-      return events.map((event) => eventUnion.parse(event));
+      const toParsed = (event: any) =>
+        eventUnion.parse(event) as Extract<z.infer<TEventUnion>, { type: T }>;
+      return events.map(toParsed);
     },
 
     getEventStreams: async <T extends z.infer<TEventUnion>['type']>(params: {
@@ -251,7 +272,9 @@ export const createEventClient = <
       query = query.orderBy('id', 'asc');
 
       const events = await query.select('*');
-      return events.map((event) => eventUnion.parse(event));
+      const toParsed = (event: any) =>
+        eventUnion.parse(event) as Extract<z.infer<TEventUnion>, { type: T }>;
+      return events.map(toParsed);
     },
 
     saveProjection: async (params) => {
@@ -343,10 +366,10 @@ export const createEventClient = <
     },
 
     saveEventWithStreamValidation: async <
-      T extends z.infer<TEventUnion>['type'],
+      T extends z.infer<TEventInputUnion>['type'],
     >(
       params: SaveEventWithValidationParams<
-        EventInput<Extract<z.infer<TEventUnion>, { type: T }>>
+        EventInput<Extract<z.infer<TEventInputUnion>, { type: T }>>
       >,
     ): Promise<Extract<z.infer<TEventUnion>, { type: T }>> => {
       // Validate the input
@@ -385,20 +408,22 @@ export const createEventClient = <
         throw new Error('Concurrent modification detected');
       }
 
-      return eventUnion.parse(result.rows[0]);
+      return eventUnion.parse(result.rows[0]) as Extract<
+        z.infer<TEventUnion>,
+        { type: T }
+      >;
     },
 
     saveEventsWithStreamValidation: async <
-      T extends z.infer<TEventUnion>['type'],
+      T extends z.infer<TEventInputUnion>['type'],
     >(
       params: SaveEventsWithValidationParams<
-        EventInput<Extract<z.infer<TEventUnion>, { type: T }>>
+        Extract<z.infer<TEventInputUnion>, { type: T }>
       >,
     ): Promise<Array<Extract<z.infer<TEventUnion>, { type: T }>>> => {
       // Validate all inputs
-      const validatedInputs = params.events.map(
-        (event: EventInput<Extract<z.infer<TEventUnion>, { type: T }>>) =>
-          inputUnion.parse(event),
+      const validatedInputs = params.events.map((event) =>
+        inputUnion.parse(event),
       );
 
       // Define the CTE using Knex query builder

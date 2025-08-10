@@ -1,17 +1,17 @@
 import { z } from 'zod';
 import { EventClient } from '../event-client';
 import { DataFilter } from '../query-types';
-import type { EventInput } from '../event-schema';
+import type { EventInput, ZEvent, ZEventInput } from '../event-schema';
 
 export abstract class SingleStreamValidator<
-  TEventUnion extends z.ZodType,
-  TEventInputUnion extends z.ZodType,
+  TEventUnion extends ZEvent,
+  TEventInputUnion extends ZEventInput,
 > {
   protected eventClient: EventClient<TEventUnion, TEventInputUnion>;
   protected types: Array<z.infer<TEventUnion>['type']>;
   protected filter?: DataFilter;
-  private cachedEventsPromise?: Promise<Array<z.infer<TEventUnion>>>;
-  private appliedEvents: Array<z.infer<TEventUnion>> = [];
+  private cachedEventsPromise?: Promise<z.infer<TEventUnion>[]>;
+  private appliedEvents: Array<z.infer<TEventInputUnion>> = [];
 
   constructor(
     eventClient: EventClient<TEventUnion, TEventInputUnion>,
@@ -32,7 +32,10 @@ export abstract class SingleStreamValidator<
     }
 
     const cachedEvents = await this.cachedEventsPromise;
-    return [...(cachedEvents ?? []), ...this.appliedEvents];
+    return [
+      ...(cachedEvents ?? []),
+      ...(this.appliedEvents as unknown as z.infer<TEventUnion>[]),
+    ];
   }
 
   protected async reduceOnlyDbEvents<T>(
@@ -58,14 +61,12 @@ export abstract class SingleStreamValidator<
   }
 
   public apply(
-    event:
-      | EventInput<z.infer<TEventUnion>>
-      | Array<EventInput<z.infer<TEventUnion>>>,
+    event: z.infer<TEventInputUnion> | Array<z.infer<TEventInputUnion>>,
   ): this {
     if (Array.isArray(event)) {
       this.appliedEvents.push(...event);
     } else {
-      this.appliedEvents.push(event as z.infer<TEventUnion>);
+      this.appliedEvents.push(event);
     }
     return this;
   }
@@ -98,8 +99,13 @@ export abstract class SingleStreamValidator<
       ? BigInt(cachedEvents[cachedEvents.length - 1].id)
       : 0n;
 
-    return this.eventClient.saveEventsWithStreamValidation({
-      events: this.appliedEvents,
+    return this.eventClient.saveEventsWithStreamValidation<
+      z.infer<TEventInputUnion>['type']
+    >({
+      events: this.appliedEvents as Extract<
+        z.infer<TEventInputUnion>,
+        { type: z.infer<TEventInputUnion>['type'] }
+      >[],
       latestEventId,
       streams: [{ types: this.types, filter: this.filter }],
     });
