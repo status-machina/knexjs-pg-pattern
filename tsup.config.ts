@@ -7,6 +7,6 @@ export default defineConfig({
   splitting: false,
   sourcemap: true,
   clean: true,
-  target: 'es2020',
+  target: 'es2024',
   tsconfig: 'tsconfig.build.json',
 });

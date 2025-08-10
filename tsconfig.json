@@ -1,9 +1,9 @@
 {
   "extends": "./tsconfig.build.json",
   "compilerOptions": {
-    "baseUrl": ".",
     "paths": {
-      "@status-machina/knexjs-pg-pattern": ["./dist"]
+      "@status-machina/knexjs-pg-pattern": ["./dist"],
+      "@src": ["./src"]
     },
     "module": "commonjs"
   },

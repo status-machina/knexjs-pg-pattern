@@ -8,7 +8,8 @@
     "forceConsistentCasingInFileNames": true,
     "baseUrl": ".",
     "paths": {
-      "@status-machina/knexjs-pg-pattern": ["./dist"]
+      "@status-machina/knexjs-pg-pattern": ["./dist"],
+      "@src": ["./src"]
     }
   },
   "include": ["src"],
